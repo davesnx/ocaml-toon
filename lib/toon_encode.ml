@@ -160,6 +160,7 @@ let format_float f =
 let print_primitive ~delim = function
   | `String s -> quote_value ~delim s
   | `Int i -> string_of_int i
+  | `Intlit s -> s
   | `Float f -> format_float f
   | `Bool b ->
       if b then
@@ -179,8 +180,8 @@ type field_tree = Leaf of string | Group of string * field_tree list
 exception Not_uniform
 
 (* Every value is a non-empty object and all objects share the same key set. *)
-let same_key_assocs (values : Yojson.Basic.t list) :
-    (string * Yojson.Basic.t) list list option =
+let same_key_assocs (values : Yojson.Safe.t list) :
+    (string * Yojson.Safe.t) list list option =
   match values with
   | [] -> None
   | _ ->
@@ -203,7 +204,7 @@ let classify_column values =
   else
     match same_key_assocs values with Some kvs -> `Nested kvs | None -> `Fail
 
-let rec build_tree (items : (string * Yojson.Basic.t) list list) :
+let rec build_tree (items : (string * Yojson.Safe.t) list list) :
     field_tree list =
   match items with
   | [] -> raise Not_uniform
@@ -378,8 +379,48 @@ and write_list_item ~delim ~indent_size buf depth item =
       write_list_items ~delim ~indent_size buf (depth + 1) items
   | prim -> Buffer.add_string buf ("- " ^ print_primitive ~delim prim)
 
-let encode ?(delimiter = Comma) ?(indent_size = 2) (json : Yojson.Basic.t) :
+(* Keeps the first key's position and the last value, matching the
+   non-strict decoder's [resolve_pairs] (SPEC 14.3). *)
+let dedup_pairs pairs =
+  let seen = Hashtbl.create 8 in
+  let has_dup =
+    List.exists
+      (fun (k, _) ->
+        if Hashtbl.mem seen k then
+          true
+        else begin
+          Hashtbl.add seen k ();
+          false
+        end)
+      pairs
+  in
+  if not has_dup then
+    pairs
+  else begin
+    let last = Hashtbl.create 8 in
+    List.iter (fun (k, v) -> Hashtbl.replace last k v) pairs;
+    let seen2 = Hashtbl.create 8 in
+    List.filter_map
+      (fun (k, _) ->
+        if Hashtbl.mem seen2 k then
+          None
+        else begin
+          Hashtbl.add seen2 k ();
+          Some (k, Hashtbl.find last k)
+        end)
+      pairs
+  end
+
+let rec dedup_keys (json : Yojson.Safe.t) : Yojson.Safe.t =
+  match json with
+  | `Assoc fields ->
+      `Assoc (dedup_pairs (List.map (fun (k, v) -> (k, dedup_keys v)) fields))
+  | `List items -> `List (List.map dedup_keys items)
+  | prim -> prim
+
+let encode ?(delimiter = Comma) ?(indent_size = 2) (json : Yojson.Safe.t) :
     string =
+  let json = dedup_keys json in
   let delim = delimiter in
   let buf = Buffer.create 256 in
   (match json with

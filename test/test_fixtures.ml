@@ -1,27 +1,19 @@
 (* Runner for the vendored toon-spec conformance fixtures (see fixtures/README.md). *)
 
-let rec to_basic (j : Yojson.Safe.t) : Yojson.Basic.t =
-  match j with
-  | `Null -> `Null
-  | `Bool b -> `Bool b
-  | `Int i -> `Int i
-  | `Intlit s -> `Float (float_of_string s)
-  | `Float f -> `Float f
-  | `String s -> `String s
-  | `Assoc fields -> `Assoc (List.map (fun (k, v) -> (k, to_basic v)) fields)
-  | `List items -> `List (List.map to_basic items)
-
-let json_num : Yojson.Basic.t -> float = function
+let json_num : Yojson.Safe.t -> float = function
   | `Int i -> float_of_int i
   | `Float f -> f
   | _ -> invalid_arg "json_num"
 
-let rec json_equal (a : Yojson.Basic.t) (b : Yojson.Basic.t) : bool =
+let rec json_equal (a : Yojson.Safe.t) (b : Yojson.Safe.t) : bool =
   match (a, b) with
   | `Null, `Null -> true
   | `Bool a, `Bool b -> a = b
   | `String a, `String b -> a = b
   | (`Int _ | `Float _), (`Int _ | `Float _) -> json_num a = json_num b
+  | `Intlit a, `Intlit b -> a = b
+  | `Intlit s, `Int i | `Int i, `Intlit s -> s = string_of_int i
+  | `Intlit s, `Float f | `Float f, `Intlit s -> float_of_string s = f
   | `List a, `List b -> (
       try List.for_all2 json_equal a b with Invalid_argument _ -> false)
   | `Assoc a, `Assoc b -> (
@@ -77,7 +69,7 @@ let skip_reason file idx =
 
 let encode_test file idx (fields : (string * Yojson.Safe.t) list) =
   let name = string_field fields "name" in
-  let input = to_basic (Option.get (field fields "input")) in
+  let input = Option.get (field fields "input") in
   let expected = string_field fields "expected" in
   let opts = option_fields fields in
   let delimiter = opt_delimiter opts in
@@ -106,13 +98,13 @@ let decode_test file idx (fields : (string * Yojson.Safe.t) list) =
       | Ok v ->
           if should_error then
             Alcotest.failf "expected an error, got: %s"
-              (Yojson.Basic.pretty_to_string v)
+              (Yojson.Safe.pretty_to_string v)
           else
-            let expected = to_basic (Option.get (field fields "expected")) in
+            let expected = Option.get (field fields "expected") in
             if not (json_equal expected v) then
               Alcotest.failf "mismatch@.expected: %s@.actual: %s"
-                (Yojson.Basic.pretty_to_string expected)
-                (Yojson.Basic.pretty_to_string v)
+                (Yojson.Safe.pretty_to_string expected)
+                (Yojson.Safe.pretty_to_string v)
       | Error err ->
           if not should_error then Alcotest.fail (Toon.error_to_string err))
 

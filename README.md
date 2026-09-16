@@ -65,7 +65,7 @@ add the pin in your `dune-project` and run `dune pkg lock` and `dune build`
 ## Quick Start
 
 ```ocaml
-let data = Yojson.Basic.from_string {|
+let data = Yojson.Safe.from_string {|
 {
   "user": {
     "id": 123,
@@ -103,8 +103,8 @@ user:
 
 let () =
   match Toon.decode toon with
-  | Ok (value : Yojson.Basic.t) ->
-      Printf.printf "%s\n" (Yojson.Basic.to_string value)
+  | Ok (value : Yojson.Safe.t) ->
+      Printf.printf "%s\n" (Yojson.Safe.to_string value)
   | Error error ->
       Printf.eprintf "Decode error: %s\n" (Toon.error_to_string error)
 ```
@@ -116,9 +116,9 @@ type delimiter = Comma | Tab | Pipe
 type error = { line : int; message : string }
 
 val error_to_string : error -> string
-val encode : ?delimiter:delimiter -> ?indent_size:int -> Yojson.Basic.t -> string
-val decode : ?indent_size:int -> ?strict:bool -> string -> (Yojson.Basic.t, error) result
-val pp : Format.formatter -> Yojson.Basic.t -> unit
+val encode : ?delimiter:delimiter -> ?indent_size:int -> Yojson.Safe.t -> string
+val decode : ?indent_size:int -> ?strict:bool -> string -> (Yojson.Safe.t, error) result
+val pp : Format.formatter -> Yojson.Safe.t -> unit
 ```
 
 - `delimiter` sets the document delimiter. Default: `Comma`.
@@ -144,7 +144,7 @@ Numbers follow spec section 2: an integral float encodes without a decimal point
 
 ```ocaml
 match Toon.decode "tags[3]: reading,gaming,coding" with
-| Ok json -> Printf.printf "%s\n" (Yojson.Basic.to_string json)
+| Ok json -> Printf.printf "%s\n" (Yojson.Safe.to_string json)
 | Error error -> Printf.eprintf "Error: %s\n" (Toon.error_to_string error)
 (* => {"tags":["reading","gaming","coding"]} *)
 
@@ -154,7 +154,7 @@ match Toon.decode "tags[3]: a,b" with
 (* declared length 3, only 2 values given: a strict-mode error *)
 ```
 
-A numeric token with no fraction or exponent that fits an OCaml 63-bit `int` decodes as `Int`; every other numeric token decodes as `Float` (spec section 4).
+A numeric token with no fraction or exponent that fits an OCaml 63-bit `int` decodes as `Int`; one that doesn't decodes as `Intlit` and encodes back verbatim; every other numeric token decodes as `Float` (spec section 4). A numeric token whose value is not finite, such as `1e999`, is a decode error.
 
 ### `Toon.pp`
 

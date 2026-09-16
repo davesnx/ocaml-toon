@@ -31,8 +31,6 @@ type shape = Header of header | KeyValue of kv | Scalar of string
 type ln = { lno : int; indent : int; text : string }
 type tok = Blank of int | Ln of ln
 
-(* ---- string/char primitives (pure, no strict/cursor state) ---- *)
-
 let is_digit c = c >= '0' && c <= '9'
 
 let is_number_token s =
@@ -159,17 +157,7 @@ let hex_val c =
   | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
   | _ -> raise Not_found
 
-let utf8_encode buf cp =
-  if cp < 0x80 then
-    Buffer.add_char buf (Char.chr cp)
-  else if cp < 0x800 then begin
-    Buffer.add_char buf (Char.chr (0xC0 lor (cp lsr 6)));
-    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
-  end else begin
-    Buffer.add_char buf (Char.chr (0xE0 lor (cp lsr 12)));
-    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F)));
-    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
-  end
+let utf8_encode buf cp = Buffer.add_utf_8_uchar buf (Uchar.of_int cp)
 
 (* s.[start] = '"'. Returns (unescaped, index right after the closing quote). *)
 let parse_quoted_token ~line s start =
@@ -237,8 +225,9 @@ let decode_key_token ~line text =
 
 (* Primitive token decoding (SPEC 4, Appendix B.4); same in strict and
    non-strict mode. Int when the token has no fraction/exponent and fits an
-   OCaml native int; Float otherwise (including integers too large for a
-   native int, which then lose precision going through [float_of_string]). *)
+   OCaml native int; Intlit when it doesn't (SPEC 4.1 §4 recommends
+   lossless-first); Float when the token has a fraction or exponent, and a
+   decode error when that float is not finite. *)
 let parse_value_token ~line tok =
   if tok = "" then
     `String ""
@@ -257,16 +246,16 @@ let parse_value_token ~line tok =
     if
       String.contains tok '.' || String.contains tok 'e'
       || String.contains tok 'E'
-    then
-      `Float (float_of_string tok)
-    else
-      match int_of_string_opt tok with
-      | Some i -> `Int i
-      | None -> `Float (float_of_string tok)
+    then begin
+      let f = float_of_string tok in
+      if Float.is_finite f then
+        `Float f
+      else
+        err ~line "number out of range"
+    end else
+      match int_of_string_opt tok with Some i -> `Int i | None -> `Intlit tok
   else
     `String tok
-
-(* ---- header / field-list parsing (pure aside from ~strict) ---- *)
 
 let check_field_dups ~strict ~line fields =
   let names = List.map (function Leaf n -> n | Group (n, _) -> n) fields in
@@ -461,47 +450,50 @@ let classify ~strict ~line s =
           | None -> Scalar s
         end)
 
-(* Duplicate sibling keys (SPEC 14.3): strict errors; non-strict keeps the
-   first key's position and the last occurrence's value. *)
-let resolve_pairs ~strict ~line pairs =
+(* Duplicate sibling keys (SPEC 14.3): strict errors, naming the line of the
+   second occurrence; non-strict keeps the first key's position and the last
+   occurrence's value. [pairs] carries each pair's own line so callers don't
+   have to pick one line for the whole set. *)
+let first_dup_line pairs =
   let seen = Hashtbl.create 8 in
-  let has_dup =
-    List.exists
-      (fun (k, _) ->
+  let rec go = function
+    | [] -> None
+    | (k, _, line) :: rest ->
         if Hashtbl.mem seen k then
-          true
+          Some line
         else begin
           Hashtbl.add seen k ();
-          false
-        end)
-      pairs
+          go rest
+        end
   in
-  if not has_dup then
-    pairs
-  else if strict then
-    err ~line "duplicate key"
-  else begin
-    let last = Hashtbl.create 8 in
-    List.iter (fun (k, v) -> Hashtbl.replace last k v) pairs;
-    let seen2 = Hashtbl.create 8 in
-    List.filter_map
-      (fun (k, _) ->
-        if Hashtbl.mem seen2 k then
-          None
-        else begin
-          Hashtbl.add seen2 k ();
-          Some (k, Hashtbl.find last k)
-        end)
-      pairs
-  end
+  go pairs
+
+let resolve_pairs ~strict pairs =
+  match first_dup_line pairs with
+  | None -> List.map (fun (k, v, _) -> (k, v)) pairs
+  | Some line ->
+      if strict then
+        err ~line "duplicate key"
+      else begin
+        let last = Hashtbl.create 8 in
+        List.iter (fun (k, v, _) -> Hashtbl.replace last k v) pairs;
+        let seen2 = Hashtbl.create 8 in
+        List.filter_map
+          (fun (k, _, _) ->
+            if Hashtbl.mem seen2 k then
+              None
+            else begin
+              Hashtbl.add seen2 k ();
+              Some (k, Hashtbl.find last k)
+            end)
+          pairs
+      end
 
 let check_count ~strict ~line n actual =
   if strict && n <> actual then err ~line "count mismatch"
 
 let is_list_item_shape text =
   text = "-" || (String.length text >= 2 && text.[0] = '-' && text.[1] = ' ')
-
-(* ---- pre-pass: BOM/CRLF/trailing-space/comment stripping, depth ---- *)
 
 (* Non-strict tabs in indentation: each tab counts as indentSize spaces
    toward the floor-depth computation (documented leniency, SPEC 12). *)
@@ -565,10 +557,8 @@ let tokenize ~indent_size ~strict input =
     (List.mapi (fun i l -> (i, l)) raw_lines)
   |> Array.of_list
 
-(* ---- recursive descent over the token array ---- *)
-
 let decode ?(indent_size = 2) ?(strict = true) (input : string) :
-    (Yojson.Basic.t, error) result =
+    (Yojson.Safe.t, error) result =
   try
     let input = strip_bom input in
     if strict && not (String.is_valid_utf_8 input) then
@@ -653,12 +643,12 @@ let decode ?(indent_size = 2) ?(strict = true) (input : string) :
                       field_from_classification ~in_span ~depth ~line_no:l.lno
                         shape (pos + 1)
                     in
-                    loop ((key, value) :: acc) false pos'
+                    loop ((key, value, l.lno) :: acc) false pos'
                   end
             end
       in
       let acc, pos' = loop (List.rev seed) (seed = []) pos in
-      (resolve_pairs ~strict ~line:0 (List.rev acc), pos')
+      (resolve_pairs ~strict (List.rev acc), pos')
     and field_from_classification ~in_span ~depth ~line_no shape rest_pos =
       match shape with
       | Scalar _ -> err ~line:line_no "scalar line not valid here"
@@ -746,11 +736,11 @@ let decode ?(indent_size = 2) ?(strict = true) (input : string) :
             match f with
             | Leaf name -> (
                 match take () with
-                | Some tok -> Some (name, parse_value_token ~line tok)
+                | Some tok -> Some (name, parse_value_token ~line tok, line)
                 | None -> None)
             | Group (name, sub) ->
                 let sub_pairs = walk sub in
-                Some (name, `Assoc (resolve_pairs ~strict ~line sub_pairs)))
+                Some (name, `Assoc (resolve_pairs ~strict sub_pairs), line))
           fields
       in
       walk fields
@@ -783,7 +773,7 @@ let decode ?(indent_size = 2) ?(strict = true) (input : string) :
                     err ~line:l.lno "row width mismatch";
                   let pairs = assign_cells ~line:l.lno fields cells in
                   loop
-                    (`Assoc (resolve_pairs ~strict ~line:l.lno pairs) :: acc)
+                    (`Assoc (resolve_pairs ~strict pairs) :: acc)
                     false (pos + 1)
                 end
             end
@@ -817,14 +807,12 @@ let decode ?(indent_size = 2) ?(strict = true) (input : string) :
                   if strict && List.length cells <> leaf_count then
                     err ~line:l.lno "entry row width mismatch";
                   let pairs = assign_cells ~line:l.lno fields cells in
-                  let value =
-                    `Assoc (resolve_pairs ~strict ~line:l.lno pairs)
-                  in
-                  loop ((key, value) :: acc) false (pos + 1)
+                  let value = `Assoc (resolve_pairs ~strict pairs) in
+                  loop ((key, value, l.lno) :: acc) false (pos + 1)
             end
       in
       let pairs, pos' = loop [] true pos in
-      (resolve_pairs ~strict ~line:0 pairs, pos')
+      (resolve_pairs ~strict pairs, pos')
     and parse_list_items ~depth pos =
       let rec loop acc first pos =
         let pos = advance_past_blanks ~in_span:true ~first ~depth pos in
@@ -875,7 +863,7 @@ let decode ?(indent_size = 2) ?(strict = true) (input : string) :
               in
               let pairs, pos' =
                 parse_object_body ~in_span:true ~depth:(hyphen_depth + 1)
-                  ~seed:[ (key, value) ]
+                  ~seed:[ (key, value, l.lno) ]
                   pos2
               in
               (`Assoc pairs, pos')
@@ -917,7 +905,7 @@ let decode ?(indent_size = 2) ?(strict = true) (input : string) :
                 in
                 let pairs, _ =
                   parse_object_body ~in_span:false ~depth:0
-                    ~seed:[ (key, value) ]
+                    ~seed:[ (key, value, l.lno) ]
                     pos'
                 in
                 `Assoc pairs

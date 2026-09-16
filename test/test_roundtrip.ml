@@ -1,5 +1,5 @@
 let check_json msg expected actual =
-  Alcotest.(check (testable Yojson.Basic.pp Yojson.Basic.equal))
+  Alcotest.(check (testable Yojson.Safe.pp Yojson.Safe.equal))
     msg expected actual
 
 let check_roundtrip msg json =
@@ -36,7 +36,7 @@ module String_quoting = struct
   let test () =
     [
       Testo.create "roundtrip unicode" (fun () ->
-          let json : Yojson.Basic.t =
+          let json : Yojson.Safe.t =
             `Assoc
               [
                 ("emoji", `String "😀🎉🦀");
@@ -61,7 +61,7 @@ module Objects = struct
           check_roundtrip "nested"
             (`Assoc [ ("nested", `Assoc [ ("key", `String "value") ]) ]));
       Testo.create "roundtrip deeply nested - 3 levels" (fun () ->
-          let json : Yojson.Basic.t =
+          let json : Yojson.Safe.t =
             `Assoc
               [
                 ( "level1",
@@ -85,7 +85,7 @@ module Arrays = struct
           check_roundtrip "nums"
             (`Assoc [ ("array", `List [ `Int 1; `Int 2; `Int 3 ]) ]));
       Testo.create "roundtrip primitive arrays" (fun () ->
-          let json : Yojson.Basic.t =
+          let json : Yojson.Safe.t =
             `Assoc
               [
                 ( "tags",
@@ -96,7 +96,7 @@ module Arrays = struct
           check_roundtrip "tags" json);
       Testo.create "roundtrip large primitive array" (fun () ->
           let numbers = List.init 1000 (fun i -> `Int i) in
-          let json : Yojson.Basic.t = `Assoc [ ("numbers", `List numbers) ] in
+          let json : Yojson.Safe.t = `Assoc [ ("numbers", `List numbers) ] in
           check_roundtrip "1000 numbers" json);
       Testo.create "roundtrip mixed array" (fun () ->
           check_roundtrip "mixed"
@@ -118,7 +118,7 @@ module Tabular_arrays = struct
   let test () =
     [
       Testo.create "roundtrip tabular arrays - users" (fun () ->
-          let json : Yojson.Basic.t =
+          let json : Yojson.Safe.t =
             `Assoc
               [
                 ( "users",
@@ -131,7 +131,7 @@ module Tabular_arrays = struct
           in
           check_roundtrip "users" json);
       Testo.create "roundtrip tabular arrays - products" (fun () ->
-          let json : Yojson.Basic.t =
+          let json : Yojson.Safe.t =
             `Assoc
               [
                 ( "products",
@@ -156,7 +156,7 @@ module Tabular_arrays = struct
           in
           check_roundtrip "products" json);
       Testo.create "roundtrip tabular arrays - single item" (fun () ->
-          let json : Yojson.Basic.t =
+          let json : Yojson.Safe.t =
             `Assoc
               [
                 ( "items",
@@ -176,7 +176,7 @@ module Tabular_arrays = struct
                     ("value", `Int (i * 2));
                   ])
           in
-          let json : Yojson.Basic.t = `Assoc [ ("records", `List records) ] in
+          let json : Yojson.Safe.t = `Assoc [ ("records", `List records) ] in
           check_roundtrip "500 records" json);
       Testo.create "roundtrip array of objects" (fun () ->
           check_roundtrip "users"
