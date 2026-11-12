@@ -10,35 +10,35 @@ help: ## Print this help message
 
 .PHONY: build
 build: ## Build the project
-	@dune build --profile=dev
+	@dune build --root . --profile=dev
 
 .PHONY: build-prod
 build-prod: ## Build for production (--profile=prod)
-	@dune build --profile=prod
+	@dune build --root . --profile=prod
 
 .PHONY: dev watch
 dev watch: ## Build in watch mode (--profile=dev)
-	@dune build -w --profile=dev
+	@dune build --root . -w --profile=dev
 
 .PHONY: clean
 clean: ## Clean artifacts
-	@dune clean
+	@dune clean --root .
 
 .PHONY: test
 test: ## Run the unit tests
-	@dune runtest
+	@dune runtest --root .
 
 .PHONY: test-watch
 test-watch: ## Run the unit tests in watch mode
-	@dune runtest -w
+	@dune runtest --root . -w
 
 .PHONY: format
 format: ## Format the codebase with ocamlformat
-	@dune build @fmt --auto-promote
+	@dune build --root . @fmt --auto-promote
 
 .PHONY: format-check
 format-check: ## Checks if format is correct
-	@dune build @fmt
+	@dune build --root . @fmt
 
 .PHONY: setup-githooks
 setup-githooks: ## Setup githooks
@@ -46,26 +46,26 @@ setup-githooks: ## Setup githooks
 
 .PHONY: lock
 lock: ## Lock dependencies
-	@dune pkg lock
+	@dune pkg lock --root .
 
 .PHONY: install
 install: lock ## Install dependencies (lock and build)
-	@dune build @pkg-install
+	@dune build --root . @pkg-install
 
 .PHONY: init
 init: setup-githooks lock install ## Create a local dev environment
 
 .PHONY: utop
 utop: ## Run a REPL with the project loaded
-	@dune utop lib
+	@dune utop --root . lib
 
 .PHONY: bench
 bench: build ## Run benchmarks
-	@dune exec benchmarks/main.exe
+	@dune exec --root . benchmarks/main.exe
 
 .PHONY: bench-watch
 bench-watch: ## Run benchmarks in watch mode
-	@dune exec benchmarks/main.exe -w
+	@dune exec --root . benchmarks/main.exe -w
 
 .PHONY: subst
 subst: ## Run dune substitute (for version strings)
