@@ -1,4 +1,4 @@
-type error =
+type parse_error =
   [ `Unterminated_quoted_string
   | `Expected_quote
   | `Invalid_escape_sequence
@@ -7,7 +7,7 @@ type error =
   | `Array_length_mismatch
   | `Invalid_number_format ]
 
-let error_to_string : error -> string = function
+let parse_error_to_string : parse_error -> string = function
   | `Unterminated_quoted_string -> "Unterminated quoted string"
   | `Expected_quote -> "Expected quote"
   | `Invalid_escape_sequence -> "Invalid escape sequence"
@@ -432,7 +432,7 @@ let parse_array_with_list_items ~expected_len input =
       else
         Ok (`List [])
 
-let parse_array (input : string) : (Yojson.Basic.t, error) result =
+let parse_array (input : string) : (Yojson.Basic.t, parse_error) result =
   try
     let bracket_end = String.index input ']' in
     let len_part = String.sub input 1 (bracket_end - 1) in
@@ -477,7 +477,7 @@ let normalize_line_endings input =
   in
   loop 0
 
-let decode (input : string) : (Yojson.Basic.t, error) result =
+let decode_internal (input : string) : (Yojson.Basic.t, parse_error) result =
   let input = normalize_line_endings input in
   match input with
   | "" -> Ok (`Assoc [])
@@ -491,3 +491,13 @@ let decode (input : string) : (Yojson.Basic.t, error) result =
       match parse_structure lines 0 with
       | Ok (value, _) -> Ok value
       | Error e -> Error e)
+
+type error = { line : int; message : string }
+
+let error_to_string (e : error) = e.message
+
+let decode ?indent_size:_ ?strict:_ (input : string) :
+    (Yojson.Basic.t, error) result =
+  match decode_internal input with
+  | Ok _ as ok -> ok
+  | Error e -> Error { line = 0; message = parse_error_to_string e }
