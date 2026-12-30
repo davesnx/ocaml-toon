@@ -3,10 +3,7 @@ type delimiter = Comma | Tab | Pipe
 let delimiter_char = function Comma -> ',' | Tab -> '\t' | Pipe -> '|'
 let delimiter_str = function Comma -> "," | Tab -> "\t" | Pipe -> "|"
 
-let delimiter_header_marker = function
-  | Comma -> ""
-  | Tab -> "\t"
-  | Pipe -> "|"
+let delimiter_header_marker = function Comma -> "" | Tab -> "\t" | Pipe -> "|"
 
 let needs_quoting_for_key ~delim s =
   let d = delimiter_char delim in
@@ -207,8 +204,7 @@ and print_array_field ~delim buf prefix indent key items =
   match items with
   | `List items when all_primitives items ->
       Buffer.add_string buf
-        (prefix ^ key ^ "[" ^ string_of_int (List.length items) ^ marker
-       ^ "]: ");
+        (prefix ^ key ^ "[" ^ string_of_int (List.length items) ^ marker ^ "]: ");
       print_inline_array ~delim buf items
   | `List items when all_same_keys items && not (has_nested_values items) -> (
       match items with
@@ -223,8 +219,7 @@ and print_array_field ~delim buf prefix indent key items =
 and print_list_format ~delim buf prefix indent key items =
   let len = List.length items in
   let marker = delimiter_header_marker delim in
-  Buffer.add_string buf
-    (prefix ^ key ^ "[" ^ string_of_int len ^ marker ^ "]:");
+  Buffer.add_string buf (prefix ^ key ^ "[" ^ string_of_int len ^ marker ^ "]:");
   List.iter (print_list_item ~delim buf (indent + 2)) items
 
 and print_list_item ~delim buf indent item =
@@ -282,7 +277,7 @@ let print_root_array ~delim buf items =
   else
     print_list_format ~delim buf "" 0 "" items
 
-let encode ?(delimiter = Comma) json =
+let encode ?(delimiter = Comma) ?indent_size:_ json =
   let buf = Buffer.create 256 in
   (match json with
   | `Assoc _ -> print_object ~delim:delimiter buf 0 json
