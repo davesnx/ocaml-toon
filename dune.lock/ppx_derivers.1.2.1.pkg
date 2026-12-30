@@ -1,9 +1,11 @@
 (version 1.2.1)
 
 (build
- (run dune build -p %{pkg-self:name} -j %{jobs}))
+ (all_platforms ((action (run dune build -p %{pkg-self:name} -j %{jobs})))))
 
-(depends ocaml dune)
+(depends
+ (all_platforms
+  (ocaml dune)))
 
 (source
  (fetch
